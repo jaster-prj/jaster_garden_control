@@ -27,8 +27,8 @@ from .const import (
     cylinder_volume_liters,
     NMT_STATE_OPTIONS,
     decode_cistern_pressure,
+    decode_cistern_temperatures,
     decode_cistern_ultrasonic,
-    decode_f32,
     decode_heartbeat,
     ultrasonic_cistern_volume_liters,
 )
@@ -198,8 +198,8 @@ async def async_setup_entry(
                     suggested_display_precision=3,
                     state_class=SensorStateClass.MEASUREMENT,
                 ),
-                decoder=lambda payload, index=sensor_index: decode_f32(
-                    payload, index * 4
+                decoder=lambda payload, index=sensor_index: (
+                    decode_cistern_temperatures(payload)[index]
                 ),
             )
         )

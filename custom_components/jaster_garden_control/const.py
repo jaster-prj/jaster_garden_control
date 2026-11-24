@@ -91,7 +91,13 @@ def decode_cistern_ultrasonic(payload: bytes) -> tuple[int, int]:
 
 
 def decode_cistern_temperatures(payload: bytes) -> tuple[float, float]:
-    """Decode cistern TPDO3: two little-endian REAL32 temperatures in °C."""
+    """Decode cistern TPDO3 temperature values in legacy or current format.
+
+    Older firmware transmits two INTEGER16 values in milli-degrees Celsius
+    (4 bytes total). Current firmware maps two CANopen REAL32 values (8 bytes).
+    """
+    if len(payload) == 4:
+        return decode_i16(payload, 0) / 1000, decode_i16(payload, 2) / 1000
     return decode_f32(payload, 0), decode_f32(payload, 4)
 
 
