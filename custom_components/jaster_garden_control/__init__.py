@@ -16,7 +16,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_interval
 
-from .const import DOMAIN, decode_heartbeat
+from .const import CAN_TOPIC_PREFIX, DOMAIN, decode_heartbeat
 from .coordinator import (
     CISTERN_NODE_ID,
     DISTRIBUTOR_NODE_ID,
@@ -36,6 +36,9 @@ GARDENA_RELAY_HEARTBEAT_TOPIC = f"/can/msg/{0x700 + int(RELAY_NODE_ID, 16):03X}"
 GARDENA_RELAY_OUTPUT_TOPIC = "/can/msg/18B"
 IO_MODULE_HEARTBEAT_TOPIC = "/can/msg/70D"
 IO_MODULE_OUTPUT_TOPIC = "/can/msg/18D"
+RAW_MEASUREMENT_TOPICS = tuple(
+    f"{CAN_TOPIC_PREFIX}{can_id:03X}" for can_id in (0x18C, 0x28C, 0x38C)
+)
 CISTERN_HEARTBEAT_TOPIC = (
     f"/can/msg/{0x700 + int(CISTERN_NODE_ID, 16):03X}"
 )
@@ -158,6 +161,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         client_id = f"jaster-garden-control-{entry.entry_id[:8]}"
         subscriptions = (
             *heartbeat_targets,
+            *RAW_MEASUREMENT_TOPICS,
             GARDENA_RELAY_OUTPUT_TOPIC,
             IO_MODULE_OUTPUT_TOPIC,
         )
