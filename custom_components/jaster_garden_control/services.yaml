@@ -1,0 +1,18 @@
+set_pool_control:
+  name: Set pool control by SDO
+  description: Write a supported boolean control to CANopen node 9. Pump switches are also available as entities.
+  fields:
+    control:
+      name: Control
+      description: Sensor power or the water-pump enable flag.
+      required: true
+      selector:
+        select:
+          options:
+            - sensor_enable
+            - pool_pump_enable
+    value:
+      name: Enabled
+      required: true
+      selector:
+        boolean:

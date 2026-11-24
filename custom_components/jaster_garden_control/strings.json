@@ -1,0 +1,33 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Jaster Garden Control",
+        "description": "Connect to the MQTT broker carrying CAN telemetry and the CANopen REST API.",
+        "data": {
+          "mqtt_broker_url": "MQTT broker URL",
+          "canopenrest_url": "CANopen REST API base URL"
+        }
+      }
+    },
+    "error": {
+      "invalid_mqtt_url": "Enter an mqtt:// or mqtts:// URL with a hostname.",
+      "invalid_rest_url": "Enter an http:// or https:// URL."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Service URLs",
+        "data": {
+          "mqtt_broker_url": "MQTT broker URL",
+          "canopenrest_url": "CANopen REST API base URL"
+        }
+      }
+    },
+    "error": {
+      "invalid_mqtt_url": "Enter an mqtt:// or mqtts:// URL with a hostname.",
+      "invalid_rest_url": "Enter an http:// or https:// URL."
+    }
+  }
+}
