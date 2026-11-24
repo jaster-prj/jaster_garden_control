@@ -9,8 +9,9 @@ CANopen modules through MQTT and the CANopen REST API.
 
 ### HACS
 
-Add this repository to HACS as a custom repository with category **Integration**,
-then install **Jaster Garden Control** and restart Home Assistant.
+Add [`https://github.com/jaster-prj/jaster_garden_control`](https://github.com/jaster-prj/jaster_garden_control)
+to HACS as a custom repository with category **Integration**, then install
+**Jaster Garden Control** and restart Home Assistant.
 
 ### Manual
 

@@ -1,5 +1,6 @@
 """CANopen SDO polling and authoritative output feedback."""
 
+import asyncio
 import logging
 from datetime import timedelta
 from time import monotonic
@@ -13,6 +14,9 @@ from .const import decode_sdo_value
 
 _LOGGER = logging.getLogger(__name__)
 API_BASE = "http://canopenrest:8080/canopenrest/api/v1"
+SDO_REQUEST_LOCK = asyncio.Lock()
+SDO_POLL_INTERVAL = 30
+OUTPUT_POLL_INTERVAL = 30
 POOL_NODE_ID = 9
 POOL_SDO_OBJECTS = {
     "ph": "2109",
@@ -50,6 +54,45 @@ GARDENA_VALVES = {
 }
 
 
+async def _read_sdo(
+    session: aiohttp.ClientSession,
+    url: str,
+    *,
+    params: dict[str, str],
+    timeout: int,
+) -> bytes:
+    """Serialize SDO reads; CANopen REST has one shared CAN SDO client."""
+    async with SDO_REQUEST_LOCK:
+        async with session.get(
+            url,
+            params=params,
+            headers={"Accept": "application/octet-stream"},
+            timeout=aiohttp.ClientTimeout(total=timeout),
+        ) as response:
+            response.raise_for_status()
+            return await response.read()
+
+
+async def _write_sdo(
+    session: aiohttp.ClientSession,
+    url: str,
+    *,
+    params: dict[str, str],
+    value: bool,
+    timeout: int = 3,
+) -> None:
+    """Serialize SDO writes with reads to protect the shared SDO channel."""
+    async with SDO_REQUEST_LOCK:
+        async with session.post(
+            url,
+            params=params,
+            data="01" if value else "00",
+            headers={"Content-Type": "text/plain"},
+            timeout=aiohttp.ClientTimeout(total=timeout),
+        ) as response:
+            response.raise_for_status()
+
+
 class PoolSDOCoordinator(DataUpdateCoordinator[dict[str, int | float | None]]):
     """Poll pool sensor values by SDO while the pool node is Operational."""
 
@@ -58,7 +101,7 @@ class PoolSDOCoordinator(DataUpdateCoordinator[dict[str, int | float | None]]):
             hass,
             _LOGGER,
             name="Pool CANopen SDO measurements",
-            update_interval=timedelta(seconds=1),
+            update_interval=timedelta(seconds=SDO_POLL_INTERVAL),
         )
         self.session = session
         self.api_base = API_BASE
@@ -104,14 +147,12 @@ class PoolSDOCoordinator(DataUpdateCoordinator[dict[str, int | float | None]]):
         for key, index in POOL_SDO_OBJECTS.items():
             url = f"{self.api_base}/sdo"
             try:
-                async with self.session.get(
+                payload = await _read_sdo(
+                    self.session,
                     url,
                     params={"node": str(POOL_NODE_ID), "index": index, "subindex": "0"},
-                    headers={"Accept": "application/octet-stream"},
-                    timeout=aiohttp.ClientTimeout(total=2),
-                ) as response:
-                    response.raise_for_status()
-                    payload = await response.read()
+                    timeout=15,
+                )
                 new_data[key] = decode_sdo_value(key, payload)
             except (aiohttp.ClientError, TimeoutError, ValueError) as err:
                 _LOGGER.debug("SDO read %s failed: %s", index, err)
@@ -119,18 +160,16 @@ class PoolSDOCoordinator(DataUpdateCoordinator[dict[str, int | float | None]]):
 
         for key, (index, subindex) in POOL_CONTROL_OBJECTS.items():
             try:
-                async with self.session.get(
+                payload = await _read_sdo(
+                    self.session,
                     f"{self.api_base}/sdo",
                     params={
                         "node": str(POOL_NODE_ID),
                         "index": index,
                         "subindex": subindex,
                     },
-                    headers={"Accept": "application/octet-stream"},
-                    timeout=aiohttp.ClientTimeout(total=2),
-                ) as response:
-                    response.raise_for_status()
-                    payload = await response.read()
+                    timeout=15,
+                )
                 if len(payload) != 1 or payload[0] not in (0, 1):
                     raise ValueError(f"invalid boolean SDO value: {payload.hex()}")
                 new_data[key] = bool(payload[0])
@@ -150,7 +189,7 @@ class CisternControlCoordinator(DataUpdateCoordinator[dict[str, bool | None]]):
             hass,
             _LOGGER,
             name="Cistern sensor controls",
-            update_interval=timedelta(seconds=5),
+            update_interval=timedelta(seconds=SDO_POLL_INTERVAL),
         )
         self.session = session
         self.api_base = API_BASE
@@ -174,18 +213,16 @@ class CisternControlCoordinator(DataUpdateCoordinator[dict[str, bool | None]]):
         values: dict[str, bool | None] = {}
         for key, (index, subindex) in CISTERN_SENSOR_CONTROLS.items():
             try:
-                async with self.session.get(
+                payload = await _read_sdo(
+                    self.session,
                     f"{self.api_base}/sdo",
                     params={
                         "node": CISTERN_NODE_ID,
                         "index": index,
                         "subindex": subindex,
                     },
-                    headers={"Accept": "application/octet-stream"},
-                    timeout=aiohttp.ClientTimeout(total=3),
-                ) as response:
-                    response.raise_for_status()
-                    payload = await response.read()
+                    timeout=15,
+                )
                 if len(payload) != 1 or payload[0] not in (0, 1):
                     raise ValueError(f"invalid boolean SDO value: {payload.hex()}")
                 values[key] = bool(payload[0])
@@ -203,18 +240,16 @@ class CisternControlCoordinator(DataUpdateCoordinator[dict[str, bool | None]]):
             raise HomeAssistantError(f"Unsupported cistern sensor control: {key}")
         index, subindex = CISTERN_SENSOR_CONTROLS[key]
         try:
-            async with self.session.post(
+            await _write_sdo(
+                self.session,
                 f"{self.api_base}/sdo",
                 params={
                     "node": CISTERN_NODE_ID,
                     "index": index,
                     "subindex": subindex,
                 },
-                data="01" if enabled else "00",
-                headers={"Content-Type": "text/plain"},
-                timeout=aiohttp.ClientTimeout(total=3),
-            ) as response:
-                response.raise_for_status()
+                value=enabled,
+            )
         except (aiohttp.ClientError, TimeoutError) as err:
             _LOGGER.error("Cistern SDO write %s:%s failed: %s", index, subindex, err)
             raise HomeAssistantError(
@@ -231,7 +266,7 @@ class WaterValveCoordinator(DataUpdateCoordinator[dict[str, bool | None]]):
             hass,
             _LOGGER,
             name="Water distributor valve states",
-            update_interval=timedelta(seconds=1),
+            update_interval=timedelta(seconds=SDO_POLL_INTERVAL),
         )
         self.session = session
         self.api_base = API_BASE
@@ -269,18 +304,16 @@ class WaterValveCoordinator(DataUpdateCoordinator[dict[str, bool | None]]):
         }
         for key, (index, subindex) in objects.items():
             try:
-                async with self.session.get(
+                payload = await _read_sdo(
+                    self.session,
                     f"{self.api_base}/sdo",
                     params={
                         "node": DISTRIBUTOR_NODE_ID,
                         "index": index,
                         "subindex": subindex,
                     },
-                    headers={"Accept": "application/octet-stream"},
-                    timeout=aiohttp.ClientTimeout(total=3),
-                ) as response:
-                    response.raise_for_status()
-                    payload = await response.read()
+                    timeout=15,
+                )
                 if len(payload) != 1 or payload[0] not in (0, 1, 0xFF):
                     raise ValueError(f"invalid boolean SDO value: {payload.hex()}")
                 new_data[key] = None if payload[0] == 0xFF else bool(payload[0])
@@ -300,18 +333,16 @@ class WaterValveCoordinator(DataUpdateCoordinator[dict[str, bool | None]]):
 
         _, subindex = WATER_VALVES[key]
         try:
-            async with self.session.post(
+            await _write_sdo(
+                self.session,
                 f"{self.api_base}/sdo",
                 params={
                     "node": DISTRIBUTOR_NODE_ID,
                     "index": "2109",
                     "subindex": subindex,
                 },
-                data="01" if opened else "00",
-                headers={"Content-Type": "text/plain"},
-                timeout=aiohttp.ClientTimeout(total=3),
-            ) as response:
-                response.raise_for_status()
+                value=opened,
+            )
         except (aiohttp.ClientError, TimeoutError) as err:
             _LOGGER.error("Valve command SDO write %s failed: %s", subindex, err)
             raise HomeAssistantError(
@@ -325,18 +356,16 @@ class WaterValveCoordinator(DataUpdateCoordinator[dict[str, bool | None]]):
             raise HomeAssistantError("Water distributor node 14 is not Operational")
         index, subindex = WATER_DISTRIBUTOR_CONTROLS["sensor_measurements_enabled"]
         try:
-            async with self.session.post(
+            await _write_sdo(
+                self.session,
                 f"{self.api_base}/sdo",
                 params={
                     "node": DISTRIBUTOR_NODE_ID,
                     "index": index,
                     "subindex": subindex,
                 },
-                data="01" if enabled else "00",
-                headers={"Content-Type": "text/plain"},
-                timeout=aiohttp.ClientTimeout(total=3),
-            ) as response:
-                response.raise_for_status()
+                value=enabled,
+            )
         except (aiohttp.ClientError, TimeoutError) as err:
             _LOGGER.error("Sensor measurement SDO write failed: %s", err)
             raise HomeAssistantError(
@@ -355,9 +384,6 @@ IO_OUTPUTS = {
 
 
 OUTPUT_HEARTBEAT_TIMEOUT = 3
-OUTPUT_POLL_INTERVAL = 5
-
-
 class OutputCoordinator(DataUpdateCoordinator[dict[str, bool | None]]):
     """Use TPDO feedback, with SDO fallback for nodes without periodic TPDOs."""
 
@@ -470,18 +496,16 @@ class OutputCoordinator(DataUpdateCoordinator[dict[str, bool | None]]):
         data = dict.fromkeys(self.outputs, None)
         for key, subindex in self.outputs.items():
             try:
-                async with self.session.get(
+                payload = await _read_sdo(
+                    self.session,
                     f"{self.api_base}/sdo",
                     params={
                         "node": self.node_id,
                         "index": "2102",
                         "subindex": str(subindex),
                     },
-                    headers={"Accept": "application/octet-stream"},
-                    timeout=aiohttp.ClientTimeout(total=3),
-                ) as response:
-                    response.raise_for_status()
-                    payload = await response.read()
+                    timeout=15,
+                )
                 if len(payload) != 1 or payload[0] not in (0, 1):
                     raise ValueError(f"invalid output SDO: {payload.hex()}")
                 data[key] = bool(payload[0]) != self.active_low
@@ -503,18 +527,16 @@ class OutputCoordinator(DataUpdateCoordinator[dict[str, bool | None]]):
                 f"Node {self.node_id} has no live Operational heartbeat"
             )
         try:
-            async with self.session.post(
+            await _write_sdo(
+                self.session,
                 f"{self.api_base}/sdo",
                 params={
                     "node": self.node_id,
                     "index": "2102",
                     "subindex": str(self.outputs[key]),
                 },
-                data="01" if enabled != self.active_low else "00",
-                headers={"Content-Type": "text/plain"},
-                timeout=aiohttp.ClientTimeout(total=3),
-            ) as response:
-                response.raise_for_status()
+                value=enabled != self.active_low,
+            )
         except (aiohttp.ClientError, TimeoutError) as err:
             raise HomeAssistantError(
                 f"Failed to command node {self.node_id} output: {err}"
