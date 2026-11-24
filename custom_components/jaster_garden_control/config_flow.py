@@ -60,15 +60,11 @@ class GardenCanConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     @staticmethod
     def async_get_options_flow(config_entry):
         """Allow editing the service URLs after setup."""
-        return GardenCanOptionsFlow(config_entry)
+        return GardenCanOptionsFlow()
 
 
 class GardenCanOptionsFlow(config_entries.OptionsFlow):
     """Update the MQTT and CANopen REST endpoints."""
-
-    def __init__(self, config_entry):
-        """Initialize with the existing entry."""
-        self.config_entry = config_entry
 
     async def async_step_init(self, user_input=None):
         defaults = {
