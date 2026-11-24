@@ -19,7 +19,7 @@ _LOGGER = logging.getLogger(__name__)
 
 MODULES = {
     9: ("pool", "Pool module"),
-    11: ("relay", "Relay module"),
+    11: ("relay", "Relais module"),
     12: ("cistern", "Cistern module"),
     13: ("io", "I/O module"),
     14: ("water-distributor", "Water distributor"),
