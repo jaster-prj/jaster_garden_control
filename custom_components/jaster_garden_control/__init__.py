@@ -215,7 +215,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         except asyncio.CancelledError:
             raise
 
-    mqtt_task = hass.async_create_task(mqtt_listener())
+    mqtt_task = entry.async_create_background_task(
+        hass,
+        mqtt_listener(),
+        f"{DOMAIN} MQTT listener",
+    )
     entry_data["mqtt_task"] = mqtt_task
 
     entry.async_on_unload(
