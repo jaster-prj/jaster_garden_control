@@ -50,7 +50,8 @@ GARDENA_VALVES = {
     "lawn_watering": ("Lawn watering", "1"),
     "water_sockets": ("Water sockets", "2"),
     "flowerbed_1_watering": ("Flowerbed 1 watering", "3"),
-    "flowerbed_2_watering": ("Flowerbed 2 watering", "4"),
+    "front_yard_watering": ("Front yard watering", "5"),
+    "flowerbed_2_watering": ("Flowerbed 2 watering", "6"),
 }
 
 
@@ -375,10 +376,10 @@ class WaterValveCoordinator(DataUpdateCoordinator[dict[str, bool | None]]):
 
 
 IO_OUTPUTS = {
-    "pool_filter_pump": ("Pool filter pump", "mdi:pool"),
-    "cistern_pump": ("Cistern pump", "mdi:pump"),
+    "water_supply_230v": ("Water supply 230V", "mdi:lightning-bolt"),
+    "water_distribution_power": ("Water distribution power", "mdi:lightning-bolt"),
     "gardenhouse_left_socket": ("Gardenhouse left socket", "mdi:power-socket-eu"),
-    "gardenhouse_right_socket": ("Gardenhouse right socket", "mdi:power-socket-eu"),
+    "cistern_pump": ("Cistern pump", "mdi:pump"),
     "spare_output_5": ("Spare output 5", "mdi:power-plug-off"),
 }
 

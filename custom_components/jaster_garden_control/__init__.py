@@ -17,6 +17,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_interval
 
 from .const import CAN_TOPIC_PREFIX, DOMAIN, decode_heartbeat
+from .irrigation import IrrigationController
 from .coordinator import (
     CISTERN_NODE_ID,
     DISTRIBUTOR_NODE_ID,
@@ -108,6 +109,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     valve_coordinator = WaterValveCoordinator(hass, async_get_clientsession(hass))
     relay_coordinator = GardenaValveCoordinator(hass, async_get_clientsession(hass))
     io_coordinator = IOModuleCoordinator(hass, async_get_clientsession(hass))
+    irrigation = IrrigationController(
+        hass, entry, relay_coordinator, valve_coordinator, io_coordinator
+    )
     for target in (
         coordinator,
         cistern_coordinator,
@@ -122,6 +126,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "valve_coordinator": valve_coordinator,
         "relay_coordinator": relay_coordinator,
         "io_coordinator": io_coordinator,
+        "irrigation": irrigation,
         "api_base": api_base,
     }
     entry_data = hass.data[DOMAIN][entry.entry_id]
@@ -130,6 +135,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await valve_coordinator.async_config_entry_first_refresh()
     await relay_coordinator.async_config_entry_first_refresh()
     await io_coordinator.async_config_entry_first_refresh()
+    await irrigation.async_start()
+    entry.async_on_unload(irrigation.async_stop)
 
     @callback
     def expire_output_heartbeats(_now) -> None:

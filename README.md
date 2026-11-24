@@ -48,5 +48,33 @@ and I/O modules. CANopen reads and controls use the configured REST API URL.
 
 See [info.md](info.md) for the short HACS integration description.
 
+## Irrigation
+
+The integration also provides a built-in irrigation schedule. Enable **Night
+watering** to run it daily at 04:00. The two flowerbed zones run sequentially
+for 20 minutes each. Lawn watering runs for up to 5 minutes only when the
+**Lawn watering days remaining** sensor is zero and the cistern volume is
+above **Minimum cistern volume for lawn** (default 200 L). The stale-day
+counter decrements at midnight, including when night watering is disabled,
+and resets to three only after a lawn run.
+
+Flowerbeds use cistern water when the cistern is above the configured
+minimum; otherwise they use mains water. The lawn is skipped unless the volume
+is strictly above that
+threshold. Water supply power and source valves are sequenced automatically
+and shut down after the run. Relay feedback also enforces a 30-minute limit
+for flowerbed 1 and a 20-minute limit for lawn watering.
+
+The I/O module exposes output 1 as **Water supply 230V**, output 2 as
+**Water distribution power** (required for either distribution valve to move),
+output 3 as **Gardenhouse left socket**, and output 4 as **Cistern pump**. The
+relay module exposes lawn (1), water sockets (2), flowerbed 1 (3), front yard
+(5), and flowerbed 2 (6).
+
+When migrating from command-line switches and YAML automations, disable the
+old hardware-control automations and command-line switches after confirming
+the new integration entities work. Otherwise both configurations may command
+the same CANopen outputs.
+
 [hacs]: https://hacs.xyz/
 [hacs-badge]: https://img.shields.io/badge/HACS-Custom-orange.svg

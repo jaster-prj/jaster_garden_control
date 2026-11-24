@@ -24,6 +24,7 @@ from .coordinator import (
     CisternControlCoordinator,
     WaterValveCoordinator,
 )
+from .irrigation import IrrigationNightSwitch
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -76,6 +77,9 @@ async def async_setup_entry(
     async_add_entities(
         IOModuleOutputSwitch(io_module, key, name, icon)
         for key, (name, icon) in IO_OUTPUTS.items()
+    )
+    async_add_entities(
+        [IrrigationNightSwitch(hass.data[DOMAIN][entry.entry_id]["irrigation"])]
     )
 
 

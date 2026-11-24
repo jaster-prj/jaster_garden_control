@@ -33,6 +33,7 @@ from .const import (
     ultrasonic_cistern_volume_liters,
 )
 from .coordinator import PoolSDOCoordinator
+from .irrigation import IrrigationStaleSensor
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -182,6 +183,11 @@ async def async_setup_entry(
             CisternVolumeSensor("ultrasonic", entry),
         ]
     )
+    stale_sensor = IrrigationStaleSensor(
+        hass.data[DOMAIN][entry.entry_id]["irrigation"]
+    )
+    stale_sensor.controller.add_entity(stale_sensor)
+    sensors.append(stale_sensor)
 
     for sensor_index in range(2):
         sensors.append(
