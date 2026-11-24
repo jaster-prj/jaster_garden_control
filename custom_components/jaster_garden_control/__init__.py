@@ -165,6 +165,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             GARDENA_RELAY_OUTPUT_TOPIC,
             IO_MODULE_OUTPUT_TOPIC,
         )
+        received_measurement_topics: set[str] = set()
         try:
             while True:
                 try:
@@ -183,6 +184,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                         async for message in client.messages:
                             topic = str(message.topic)
                             payload = bytes(message.payload)
+                            if (
+                                topic in RAW_MEASUREMENT_TOPICS
+                                and topic not in received_measurement_topics
+                            ):
+                                received_measurement_topics.add(topic)
+                                _LOGGER.info("Receiving CAN measurements on %s", topic)
                             async_dispatcher_send(
                                 hass, f"{DOMAIN}_{topic}", payload
                             )
