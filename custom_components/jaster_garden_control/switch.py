@@ -236,7 +236,7 @@ class WaterDistributorSensorSwitch(
 
 
 class GardenaValveSwitch(CoordinatorEntity[GardenaValveCoordinator], SwitchEntity):
-    """Per-output SDO control for one of the used Gardena zone valves."""
+    """Per-output SDO control for one of the relay module's zone valves."""
 
     _attr_has_entity_name = True
 
@@ -253,7 +253,7 @@ class GardenaValveSwitch(CoordinatorEntity[GardenaValveCoordinator], SwitchEntit
         self._attr_icon = "mdi:valve"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, "node-11")},
-            name="Gardena relay module",
+            name="Relais module",
             manufacturer="Jaster Products",
             model="Gartennode relay module",
         )
