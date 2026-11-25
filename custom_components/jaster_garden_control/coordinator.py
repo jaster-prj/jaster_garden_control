@@ -331,7 +331,6 @@ class WaterValveCoordinator(DataUpdateCoordinator[dict[str, bool | None]]):
             raise HomeAssistantError("Water distributor node 14 is not Operational")
         if key not in WATER_VALVES:
             raise HomeAssistantError(f"Unsupported water valve: {key}")
-
         _, subindex = WATER_VALVES[key]
         try:
             await _write_sdo(
@@ -376,11 +375,11 @@ class WaterValveCoordinator(DataUpdateCoordinator[dict[str, bool | None]]):
 
 
 IO_OUTPUTS = {
-    "water_supply_230v": ("Water supply 230V", "mdi:lightning-bolt"),
-    "water_distribution_power": ("Water distribution power", "mdi:lightning-bolt"),
-    "gardenhouse_left_socket": ("Gardenhouse left socket", "mdi:power-socket-eu"),
-    "cistern_pump": ("Cistern pump", "mdi:pump"),
-    "spare_output_5": ("Spare output 5", "mdi:power-plug-off"),
+    "pool_filter_pump": ("Filter pump", "mdi:pool", 1),
+    "cistern_pump": ("Water distribution power", "mdi:lightning-bolt", 2),
+    "gardenhouse_left_socket": ("Gardenhouse left socket", "mdi:power-socket-eu", 3),
+    "gardenhouse_right_socket": ("Cistern pump", "mdi:pump", 4),
+    "spare_output_5": ("Spare output 5", "mdi:power-plug-off", 5),
 }
 
 
@@ -575,7 +574,7 @@ class IOModuleCoordinator(OutputCoordinator):
             session,
             name="I/O module outputs",
             node_id="D",
-            outputs={key: index for index, key in enumerate(IO_OUTPUTS, 1)},
+            outputs={key: output_index for key, (_, _, output_index) in IO_OUTPUTS.items()},
             output_count=8,
             active_low=True,
         )

@@ -130,7 +130,7 @@ class IrrigationController:
                 except HomeAssistantError:
                     pass
             try:
-                await self.io_module.async_set_output("water_distribution_power", False)
+                await self.io_module.async_set_output("cistern_pump", False)
             except HomeAssistantError:
                 pass
 
@@ -213,7 +213,7 @@ class IrrigationController:
         use_cistern = self._cistern_is_sufficient()
         if zone == "lawn_watering" and not use_cistern:
             return False
-        await self.io_module.async_set_output("water_distribution_power", True)
+        await self.io_module.async_set_output("cistern_pump", True)
         await asyncio.sleep(10)
         if not self.io_module.heartbeat_available:
             raise HomeAssistantError("I/O module heartbeat expired while enabling water supply")
@@ -242,7 +242,7 @@ class IrrigationController:
             except HomeAssistantError:
                 _LOGGER.warning("Could not close water source %s", source)
         try:
-            await self.io_module.async_set_output("water_distribution_power", False)
+            await self.io_module.async_set_output("cistern_pump", False)
         except HomeAssistantError:
             _LOGGER.warning("Could not disable water supply power")
 

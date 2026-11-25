@@ -8,6 +8,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -48,6 +49,17 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Create switches for the three pool pump enable flags."""
+    registry = er.async_get(hass)
+    for obsolete_unique_id in (
+        "jaster_garden_control_13_water_supply_230v",
+        "jaster_garden_control_13_water_distribution_power",
+    ):
+        obsolete_entity_id = registry.async_get_entity_id(
+            "switch", DOMAIN, obsolete_unique_id
+        )
+        if obsolete_entity_id is not None:
+            registry.async_remove(obsolete_entity_id)
+
     coordinator: PoolSDOCoordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]
     async_add_entities(
         PoolPumpSwitch(hass, coordinator, key, name, icon)
@@ -76,7 +88,7 @@ async def async_setup_entry(
     ]
     async_add_entities(
         IOModuleOutputSwitch(io_module, key, name, icon)
-        for key, (name, icon) in IO_OUTPUTS.items()
+        for key, (name, icon, _output_index) in IO_OUTPUTS.items()
     )
     async_add_entities(
         [IrrigationNightSwitch(hass.data[DOMAIN][entry.entry_id]["irrigation"])]
