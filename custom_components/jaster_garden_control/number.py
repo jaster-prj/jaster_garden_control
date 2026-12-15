@@ -15,7 +15,11 @@ from .const import (
     DEFAULT_CISTERN_DIAMETER_MM,
     DOMAIN,
 )
-from .irrigation import IrrigationMinimumNumber
+from .irrigation import (
+    SAFETY_DEFAULT_MINUTES,
+    IrrigationMinimumNumber,
+    IrrigationSafetyTimeoutNumber,
+)
 
 DIAMETER_OPTION = "cistern_diameter_mm"
 
@@ -28,7 +32,14 @@ async def async_setup_entry(
     """Add the editable cistern-diameter control."""
     controller = hass.data[DOMAIN][entry.entry_id]["irrigation"]
     async_add_entities(
-        [CisternDiameterNumber(hass, entry), IrrigationMinimumNumber(controller)]
+        [
+            CisternDiameterNumber(hass, entry),
+            IrrigationMinimumNumber(controller),
+            *(
+                IrrigationSafetyTimeoutNumber(controller, zone)
+                for zone in SAFETY_DEFAULT_MINUTES
+            ),
+        ]
     )
 
 

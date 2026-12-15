@@ -59,11 +59,15 @@ counter decrements at midnight, including when night watering is disabled,
 and resets to three only after a lawn run.
 
 Flowerbeds use cistern water when the cistern is above the configured
-minimum; otherwise they use mains water. The lawn is skipped unless the volume
-is strictly above that
-threshold. Water supply power and source valves are sequenced automatically
-and shut down after the run. Relay feedback also enforces a 30-minute limit
-for flowerbed 1 and a 20-minute limit for lawn watering.
+minimum; otherwise they use mains water. Lawn watering is skipped unless the
+volume is strictly above that threshold, and an active lawn run stops early if
+the volume falls to or below it. Water supply power and source valves are
+sequenced automatically and shut down after the run.
+
+Relay feedback enforces configurable safety timeouts for flowerbed 1,
+flowerbed 2, and lawn watering. The defaults are 30, 30, and 20 minutes,
+respectively. Each timeout is available as a number entity and can be set from
+1 to 180 minutes.
 
 The I/O module exposes output 1 as **Filter pump**, output 2 as **Water
 distribution power** (required for either distribution valve to move), output

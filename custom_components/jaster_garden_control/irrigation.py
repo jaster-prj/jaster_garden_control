@@ -12,7 +12,11 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import DeviceInfo
-from homeassistant.helpers.event import async_call_later, async_track_time_change
+from homeassistant.helpers.event import (
+    async_call_later,
+    async_track_state_change_event,
+    async_track_time_change,
+)
 from homeassistant.helpers.storage import Store
 
 from .const import (
@@ -36,9 +40,17 @@ BED_RUN_SECONDS = 20 * 60
 LAWN_RUN_SECONDS = 5 * 60
 BED_KEYS = ("flowerbed_1_watering", "flowerbed_2_watering")
 ALL_ZONES = tuple(GARDENA_VALVES)
-SAFETY_LIMITS = {
-    "flowerbed_1_watering": 30 * 60,
-    "lawn_watering": 20 * 60,
+SAFETY_DEFAULT_MINUTES = {
+    "flowerbed_1_watering": 30,
+    "flowerbed_2_watering": 30,
+    "lawn_watering": 20,
+}
+SAFETY_MINUTES_MIN = 1
+SAFETY_MINUTES_MAX = 180
+SAFETY_NAMES = {
+    "flowerbed_1_watering": "Flowerbed 1 safety timeout",
+    "flowerbed_2_watering": "Flowerbed 2 safety timeout",
+    "lawn_watering": "Lawn safety timeout",
 }
 
 
@@ -64,9 +76,14 @@ class IrrigationController:
         self._unsubscribers: list = []
         self._entities: list[SensorEntity] = []
         self._zone_safety: dict[str, Callable[[], None]] = {}
+        self._zone_safety_started: dict[str, float] = {}
+        self._zone_safety_expired: set[str] = set()
         self._relay_unsubscribe = None
         self.minimum_liters = self._read_minimum()
         self.night_enabled = bool(entry.options.get(NIGHT_OPTION, True))
+        self.safety_minutes = {
+            zone: self._read_safety_minutes(zone) for zone in SAFETY_DEFAULT_MINUTES
+        }
 
     async def async_start(self) -> None:
         stored = await self.store.async_load()
@@ -95,6 +112,8 @@ class IrrigationController:
         for cancel in self._zone_safety.values():
             cancel()
         self._zone_safety.clear()
+        self._zone_safety_started.clear()
+        self._zone_safety_expired.clear()
         if self._run_lock.locked():
             await self.async_stop_all()
 
@@ -106,18 +125,29 @@ class IrrigationController:
                 cancel = self._zone_safety.pop(zone, None)
                 if cancel:
                     cancel()
+                self._zone_safety_started.pop(zone, None)
+                self._zone_safety_expired.discard(zone)
                 continue
-            if zone in SAFETY_LIMITS and zone not in self._zone_safety:
-                self._zone_safety[zone] = async_call_later(
-                    self.hass,
-                    SAFETY_LIMITS[zone],
-                    lambda _now, key=zone: self.hass.async_create_task(
-                        self._safety_shutdown(key)
-                    ),
-                )
+            if zone in self.safety_minutes and zone not in self._zone_safety_expired:
+                loop = asyncio.get_running_loop()
+                started = self._zone_safety_started.setdefault(zone, loop.time())
+                if zone not in self._zone_safety:
+                    remaining = max(
+                        0,
+                        self.safety_minutes[zone] * 60 - (loop.time() - started),
+                    )
+                    self._zone_safety[zone] = async_call_later(
+                        self.hass,
+                        remaining,
+                        lambda _now, key=zone: self.hass.async_create_task(
+                            self._safety_shutdown(key)
+                        ),
+                    )
 
     async def _safety_shutdown(self, zone: str) -> None:
         self._zone_safety.pop(zone, None)
+        self._zone_safety_started.pop(zone, None)
+        self._zone_safety_expired.add(zone)
         _LOGGER.error("Irrigation safety limit reached; turning off %s", zone)
         try:
             await self.relay.async_set_valve(zone, False)
@@ -149,6 +179,39 @@ class IrrigationController:
         except (TypeError, ValueError):
             return CISTERN_WATERING_MIN_LITERS
         return min(CISTERN_WATERING_MIN_LITERS_MAX, max(CISTERN_WATERING_MIN_LITERS_MIN, value))
+
+    def _read_safety_minutes(self, zone: str) -> int:
+        option = f"irrigation_safety_minutes_{zone}"
+        try:
+            value = int(self.entry.options.get(option, SAFETY_DEFAULT_MINUTES[zone]))
+        except (TypeError, ValueError):
+            return SAFETY_DEFAULT_MINUTES[zone]
+        return min(SAFETY_MINUTES_MAX, max(SAFETY_MINUTES_MIN, value))
+
+    async def async_set_safety_minutes(self, zone: str, value: int) -> None:
+        if zone not in SAFETY_DEFAULT_MINUTES:
+            raise HomeAssistantError(f"Unknown irrigation safety zone: {zone}")
+        if not SAFETY_MINUTES_MIN <= value <= SAFETY_MINUTES_MAX:
+            raise HomeAssistantError(
+                f"Irrigation safety timeout must be between "
+                f"{SAFETY_MINUTES_MIN} and {SAFETY_MINUTES_MAX} minutes"
+            )
+        self.safety_minutes[zone] = int(value)
+        option = f"irrigation_safety_minutes_{zone}"
+        self.hass.config_entries.async_update_entry(
+            self.entry, options={**self.entry.options, option: int(value)}
+        )
+        if zone in self._zone_safety:
+            self._zone_safety.pop(zone)()
+            started = self._zone_safety_started.get(zone, asyncio.get_running_loop().time())
+            remaining = max(0, int(value) * 60 - (asyncio.get_running_loop().time() - started))
+            self._zone_safety[zone] = async_call_later(
+                self.hass,
+                remaining,
+                lambda _now, key=zone: self.hass.async_create_task(
+                    self._safety_shutdown(key)
+                ),
+            )
 
     async def async_set_minimum(self, value: float) -> None:
         if not CISTERN_WATERING_MIN_LITERS_MIN <= value <= CISTERN_WATERING_MIN_LITERS_MAX:
@@ -192,13 +255,16 @@ class IrrigationController:
                 await self.async_stop_all()
 
     def _cistern_is_sufficient(self) -> bool:
-        unique_id = f"jaster_garden_control_12_cistern_ultrasonic_volume"
-        entity_id = er.async_get(self.hass).async_get_entity_id("sensor", DOMAIN, unique_id)
+        entity_id = self._cistern_volume_entity_id()
         state = self.hass.states.get(entity_id) if entity_id else None
         try:
             return state is not None and float(state.state) > self.minimum_liters
         except (TypeError, ValueError):
             return False
+
+    def _cistern_volume_entity_id(self) -> str | None:
+        unique_id = "jaster_garden_control_12_cistern_ultrasonic_volume"
+        return er.async_get(self.hass).async_get_entity_id("sensor", DOMAIN, unique_id)
 
     async def _water(self, zone: str, duration: int) -> bool:
         if self.relay.nmt_state != "OPERATIONAL" or not self.relay.heartbeat_available:
@@ -224,10 +290,46 @@ class IrrigationController:
         )
         await self.relay.async_set_valve(zone, True)
         try:
+            if zone == "lawn_watering":
+                return await self._wait_for_lawn_or_low_cistern(duration)
             await asyncio.sleep(duration)
+            return True
         finally:
             await self.relay.async_set_valve(zone, False)
-        return True
+
+    async def _wait_for_lawn_or_low_cistern(self, duration: int) -> bool:
+        """Finish lawn watering early when cistern volume reaches its reserve."""
+        entity_id = self._cistern_volume_entity_id()
+        if entity_id is None or not self._cistern_is_sufficient():
+            _LOGGER.info("Stopping lawn watering because cistern volume is below minimum")
+            return False
+
+        low_cistern = asyncio.Event()
+
+        @callback
+        def _volume_changed(_event) -> None:
+            if not self._cistern_is_sufficient():
+                low_cistern.set()
+
+        unsubscribe = async_track_state_change_event(
+            self.hass, [entity_id], _volume_changed
+        )
+        try:
+            # Recheck after registering the listener to avoid missing a sensor
+            # update between the initial check and listener installation.
+            if not self._cistern_is_sufficient():
+                return False
+            try:
+                await asyncio.wait_for(low_cistern.wait(), timeout=duration)
+            except TimeoutError:
+                return True
+            _LOGGER.info(
+                "Stopping lawn watering because cistern volume fell below %.0f L",
+                self.minimum_liters,
+            )
+            return False
+        finally:
+            unsubscribe()
 
     async def async_stop_all(self) -> None:
         """Best-effort fail-safe shutoff for all irrigation outputs and supplies."""
@@ -295,6 +397,34 @@ class IrrigationMinimumNumber(NumberEntity):
     async def async_set_native_value(self, value: float) -> None:
         await self.controller.async_set_minimum(float(value))
         self._attr_native_value = float(value)
+        self.async_write_ha_state()
+
+
+class IrrigationSafetyTimeoutNumber(NumberEntity):
+    """Editable maximum on-time for an irrigation zone."""
+
+    _attr_has_entity_name = True
+    _attr_native_unit_of_measurement = "min"
+    _attr_native_min_value = SAFETY_MINUTES_MIN
+    _attr_native_max_value = SAFETY_MINUTES_MAX
+    _attr_native_step = 1
+    _attr_mode = "box"
+    _attr_icon = "mdi:timer-alert"
+
+    def __init__(self, controller: IrrigationController, zone: str) -> None:
+        self.controller = controller
+        self.zone = zone
+        self._attr_name = SAFETY_NAMES[zone]
+        self._attr_unique_id = (
+            f"{DOMAIN}_{controller.entry.entry_id}_{zone}_safety_timeout"
+        )
+        self._attr_native_value = controller.safety_minutes[zone]
+        self._attr_device_info = _device_info()
+
+    async def async_set_native_value(self, value: float) -> None:
+        minutes = int(value)
+        await self.controller.async_set_safety_minutes(self.zone, minutes)
+        self._attr_native_value = minutes
         self.async_write_ha_state()
 
 
