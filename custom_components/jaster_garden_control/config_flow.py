@@ -28,8 +28,6 @@ class GardenCanConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_user(self, user_input=None):
         """Collect service URLs."""
-        await self.async_set_unique_id(DOMAIN)
-        self._abort_if_unique_id_configured()
         errors = {}
         if user_input is not None:
             broker = urlsplit(user_input["mqtt_broker_url"])
@@ -43,7 +41,7 @@ class GardenCanConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     "canopenrest_url"
                 ].rstrip("/")
                 return self.async_create_entry(
-                    title="Jaster Garden Control",
+                    title=f"Jaster Garden Control ({broker.hostname})",
                     data=user_input,
                 )
 

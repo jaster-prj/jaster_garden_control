@@ -24,6 +24,7 @@ from .const import (
     CISTERN_WATERING_MIN_LITERS_MAX,
     CISTERN_WATERING_MIN_LITERS_MIN,
     DOMAIN,
+    entity_unique_id,
 )
 from .coordinator import (
     GARDENA_VALVES,
@@ -263,7 +264,9 @@ class IrrigationController:
             return False
 
     def _cistern_volume_entity_id(self) -> str | None:
-        unique_id = "jaster_garden_control_12_cistern_ultrasonic_volume"
+        unique_id = entity_unique_id(
+            self.entry.entry_id, "node_12_cistern_ultrasonic_volume"
+        )
         return er.async_get(self.hass).async_get_entity_id("sensor", DOMAIN, unique_id)
 
     async def _water(self, zone: str, duration: int) -> bool:
@@ -362,8 +365,10 @@ class IrrigationNightSwitch(SwitchEntity):
 
     def __init__(self, controller: IrrigationController) -> None:
         self.controller = controller
-        self._attr_unique_id = f"{DOMAIN}_{controller.entry.entry_id}_night_watering"
-        self._attr_device_info = _device_info()
+        self._attr_unique_id = entity_unique_id(
+            controller.entry.entry_id, "night_watering"
+        )
+        self._attr_device_info = _device_info(controller.entry.entry_id)
 
     @property
     def is_on(self) -> bool:
@@ -390,9 +395,11 @@ class IrrigationMinimumNumber(NumberEntity):
 
     def __init__(self, controller: IrrigationController) -> None:
         self.controller = controller
-        self._attr_unique_id = f"{DOMAIN}_{controller.entry.entry_id}_irrigation_minimum_liters"
+        self._attr_unique_id = entity_unique_id(
+            controller.entry.entry_id, "irrigation_minimum_liters"
+        )
         self._attr_native_value = controller.minimum_liters
-        self._attr_device_info = _device_info()
+        self._attr_device_info = _device_info(controller.entry.entry_id)
 
     async def async_set_native_value(self, value: float) -> None:
         await self.controller.async_set_minimum(float(value))
@@ -415,11 +422,11 @@ class IrrigationSafetyTimeoutNumber(NumberEntity):
         self.controller = controller
         self.zone = zone
         self._attr_name = SAFETY_NAMES[zone]
-        self._attr_unique_id = (
-            f"{DOMAIN}_{controller.entry.entry_id}_{zone}_safety_timeout"
+        self._attr_unique_id = entity_unique_id(
+            controller.entry.entry_id, f"{zone}_safety_timeout"
         )
         self._attr_native_value = controller.safety_minutes[zone]
-        self._attr_device_info = _device_info()
+        self._attr_device_info = _device_info(controller.entry.entry_id)
 
     async def async_set_native_value(self, value: float) -> None:
         minutes = int(value)
@@ -437,19 +444,21 @@ class IrrigationStaleSensor(SensorEntity):
 
     def __init__(self, controller: IrrigationController) -> None:
         self.controller = controller
-        self._attr_unique_id = f"{DOMAIN}_{controller.entry.entry_id}_lawn_watering_days_remaining"
+        self._attr_unique_id = entity_unique_id(
+            controller.entry.entry_id, "lawn_watering_days_remaining"
+        )
         self._attr_native_value = controller.stale_days
         self._attr_native_unit_of_measurement = "d"
-        self._attr_device_info = _device_info()
+        self._attr_device_info = _device_info(controller.entry.entry_id)
 
     @property
     def native_value(self) -> int:
         return self.controller.stale_days
 
 
-def _device_info() -> DeviceInfo:
+def _device_info(entry_id: str) -> DeviceInfo:
     return DeviceInfo(
-        identifiers={(DOMAIN, "irrigation")},
+        identifiers={(DOMAIN, f"{entry_id}_irrigation")},
         name="Garden irrigation",
         manufacturer="Jaster Products",
         model="Irrigation controller",

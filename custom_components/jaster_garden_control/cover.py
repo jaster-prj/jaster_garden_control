@@ -10,7 +10,7 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
+from .const import DOMAIN, entity_unique_id
 from .coordinator import WATER_VALVES, WaterValveCoordinator
 
 
@@ -24,7 +24,7 @@ async def async_setup_entry(
         "valve_coordinator"
     ]
     async_add_entities(
-        WaterDistributorValve(coordinator, key, name)
+        WaterDistributorValve(entry.entry_id, coordinator, key, name)
         for key, (name, _) in WATER_VALVES.items()
     )
 
@@ -38,16 +38,17 @@ class WaterDistributorValve(CoordinatorEntity[WaterValveCoordinator], CoverEntit
 
     def __init__(
         self,
+        entry_id: str,
         coordinator: WaterValveCoordinator,
         key: str,
         name: str,
     ) -> None:
         super().__init__(coordinator)
         self._key = key
-        self._attr_unique_id = f"jaster_garden_control_14_{key}"
+        self._attr_unique_id = entity_unique_id(entry_id, f"node_14_{key}")
         self._attr_name = name
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, "node-14")},
+            identifiers={(DOMAIN, f"{entry_id}_node-14")},
             name="Water distributor",
             manufacturer="Jaster Products",
             model="Gartennode water distributor",

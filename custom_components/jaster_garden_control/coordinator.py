@@ -10,19 +10,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
-from .const import decode_sdo_value
-
 _LOGGER = logging.getLogger(__name__)
 API_BASE = "http://canopenrest:8080/canopenrest/api/v1"
 SDO_REQUEST_LOCK = asyncio.Lock()
 SDO_POLL_INTERVAL = 30
 OUTPUT_POLL_INTERVAL = 30
 POOL_NODE_ID = 9
-POOL_SDO_OBJECTS = {
-    "ph": "2109",
-    "orp": "2113",
-    "temperature": "2117",
-}
 POOL_CONTROL_OBJECTS = {
     "sensor_enable": ("2102", "0"),
     "pool_pump_enable": ("2104", "0"),
@@ -94,25 +87,20 @@ async def _write_sdo(
             response.raise_for_status()
 
 
-class PoolSDOCoordinator(DataUpdateCoordinator[dict[str, int | float | None]]):
-    """Poll pool sensor values by SDO while the pool node is Operational."""
+class PoolSDOCoordinator(DataUpdateCoordinator[dict[str, bool | None]]):
+    """Poll pool control feedback by SDO while the pool node is Operational."""
 
     def __init__(self, hass: HomeAssistant, session: aiohttp.ClientSession) -> None:
         super().__init__(
             hass,
             _LOGGER,
-            name="Pool CANopen SDO measurements",
+            name="Pool CANopen controls",
             update_interval=timedelta(seconds=SDO_POLL_INTERVAL),
         )
         self.session = session
         self.api_base = API_BASE
         self.nmt_state: str | None = None
-        self.data = {
-            "ph": None,
-            "orp": None,
-            "temperature": None,
-            **dict.fromkeys(POOL_CONTROL_OBJECTS, None),
-        }
+        self.data = dict.fromkeys(POOL_CONTROL_OBJECTS)
 
     async def async_set_nmt_state(self, state: str) -> None:
         """Track the latest node-9 heartbeat and refresh when it becomes operational."""
@@ -121,44 +109,20 @@ class PoolSDOCoordinator(DataUpdateCoordinator[dict[str, int | float | None]]):
         if state == "OPERATIONAL" and previous != "OPERATIONAL":
             self.async_update_listeners()
         elif state != "OPERATIONAL" and previous == "OPERATIONAL":
-            self.data = {
-                "ph": None,
-                "orp": None,
-                "temperature": None,
-                **dict.fromkeys(POOL_CONTROL_OBJECTS, None),
-            }
+            self.data = dict.fromkeys(POOL_CONTROL_OBJECTS)
             self.async_set_updated_data(self.data)
         else:
             # Heartbeats are the authoritative state source. Notify entities
             # even when the state is unchanged, e.g. after HA entity setup.
             self.async_update_listeners()
 
-    async def _async_update_data(self) -> dict[str, int | float | None]:
-        """Read each measurement sequentially over the serialized SDO client."""
+    async def _async_update_data(self) -> dict[str, bool | None]:
+        """Read pool control feedback sequentially over the serialized SDO client."""
         if self.nmt_state != "OPERATIONAL":
-            self.data = {
-                "ph": None,
-                "orp": None,
-                "temperature": None,
-                **dict.fromkeys(POOL_CONTROL_OBJECTS, None),
-            }
+            self.data = dict.fromkeys(POOL_CONTROL_OBJECTS)
             return self.data
 
         new_data = dict(self.data)
-        for key, index in POOL_SDO_OBJECTS.items():
-            url = f"{self.api_base}/sdo"
-            try:
-                payload = await _read_sdo(
-                    self.session,
-                    url,
-                    params={"node": str(POOL_NODE_ID), "index": index, "subindex": "0"},
-                    timeout=15,
-                )
-                new_data[key] = decode_sdo_value(key, payload)
-            except (aiohttp.ClientError, TimeoutError, ValueError) as err:
-                _LOGGER.debug("SDO read %s failed: %s", index, err)
-                new_data[key] = None
-
         for key, (index, subindex) in POOL_CONTROL_OBJECTS.items():
             try:
                 payload = await _read_sdo(

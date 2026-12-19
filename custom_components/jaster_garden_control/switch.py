@@ -13,7 +13,7 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
+from .const import DOMAIN, entity_unique_id
 from .coordinator import (
     GARDENA_VALVES,
     POOL_CONTROL_OBJECTS,
@@ -62,32 +62,32 @@ async def async_setup_entry(
 
     coordinator: PoolSDOCoordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]
     async_add_entities(
-        PoolPumpSwitch(hass, coordinator, key, name, icon)
+        PoolPumpSwitch(hass, entry.entry_id, coordinator, key, name, icon)
         for key, (name, icon) in PUMP_CONTROLS.items()
     )
     cistern: CisternControlCoordinator = hass.data[DOMAIN][entry.entry_id][
         "cistern_coordinator"
     ]
     async_add_entities(
-        CisternSensorSwitch(cistern, key, name, icon)
+        CisternSensorSwitch(entry.entry_id, cistern, key, name, icon)
         for key, (name, icon) in CISTERN_SENSOR_SWITCHES.items()
     )
     distributor: WaterValveCoordinator = hass.data[DOMAIN][entry.entry_id][
         "valve_coordinator"
     ]
-    async_add_entities([WaterDistributorSensorSwitch(distributor)])
+    async_add_entities([WaterDistributorSensorSwitch(entry.entry_id, distributor)])
     relay: GardenaValveCoordinator = hass.data[DOMAIN][entry.entry_id][
         "relay_coordinator"
     ]
     async_add_entities(
-        GardenaValveSwitch(relay, key, name)
+        GardenaValveSwitch(entry.entry_id, relay, key, name)
         for key, (name, _) in GARDENA_VALVES.items()
     )
     io_module: IOModuleCoordinator = hass.data[DOMAIN][entry.entry_id][
         "io_coordinator"
     ]
     async_add_entities(
-        IOModuleOutputSwitch(io_module, key, name, icon)
+        IOModuleOutputSwitch(entry.entry_id, io_module, key, name, icon)
         for key, (name, icon, _output_index) in IO_OUTPUTS.items()
     )
     async_add_entities(
@@ -104,6 +104,7 @@ class CisternSensorSwitch(
 
     def __init__(
         self,
+        entry_id: str,
         coordinator: CisternControlCoordinator,
         key: str,
         name: str,
@@ -111,11 +112,11 @@ class CisternSensorSwitch(
     ) -> None:
         super().__init__(coordinator)
         self._key = key
-        self._attr_unique_id = f"jaster_garden_control_12_{key}"
+        self._attr_unique_id = entity_unique_id(entry_id, f"node_12_{key}")
         self._attr_name = name
         self._attr_icon = icon
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, "node-12")},
+            identifiers={(DOMAIN, f"{entry_id}_node-12")},
             name="Cistern module",
             manufacturer="Jaster Products",
             model="Gartennode cistern",
@@ -148,6 +149,7 @@ class PoolPumpSwitch(CoordinatorEntity[PoolSDOCoordinator], SwitchEntity):
     def __init__(
         self,
         hass: HomeAssistant,
+        entry_id: str,
         coordinator: PoolSDOCoordinator,
         key: str,
         name: str,
@@ -156,12 +158,12 @@ class PoolPumpSwitch(CoordinatorEntity[PoolSDOCoordinator], SwitchEntity):
         super().__init__(coordinator)
         self.hass = hass
         self._key = key
-        self._attr_unique_id = f"jaster_garden_control_9_{key}"
+        self._attr_unique_id = entity_unique_id(entry_id, f"node_9_{key}")
         self._attr_name = name
         self._attr_icon = icon
         self._session = async_get_clientsession(hass)
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, "node-9")},
+            identifiers={(DOMAIN, f"{entry_id}_node-9")},
             name="Pool module",
             manufacturer="Jaster Products",
             model="Gartennode pool",
@@ -222,11 +224,13 @@ class WaterDistributorSensorSwitch(
     _attr_name = "Sensor measurements"
     _attr_icon = "mdi:magnet"
 
-    def __init__(self, coordinator: WaterValveCoordinator) -> None:
+    def __init__(self, entry_id: str, coordinator: WaterValveCoordinator) -> None:
         super().__init__(coordinator)
-        self._attr_unique_id = "jaster_garden_control_14_sensor_measurements_enabled"
+        self._attr_unique_id = entity_unique_id(
+            entry_id, "node_14_sensor_measurements_enabled"
+        )
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, "node-14")},
+            identifiers={(DOMAIN, f"{entry_id}_node-14")},
             name="Water distributor",
             manufacturer="Jaster Products",
             model="Gartennode water distributor",
@@ -258,17 +262,18 @@ class GardenaValveSwitch(CoordinatorEntity[GardenaValveCoordinator], SwitchEntit
 
     def __init__(
         self,
+        entry_id: str,
         coordinator: GardenaValveCoordinator,
         key: str,
         name: str,
     ) -> None:
         super().__init__(coordinator)
         self._key = key
-        self._attr_unique_id = f"jaster_garden_control_11_{key}"
+        self._attr_unique_id = entity_unique_id(entry_id, f"node_11_{key}")
         self._attr_name = name
         self._attr_icon = "mdi:valve"
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, "node-11")},
+            identifiers={(DOMAIN, f"{entry_id}_node-11")},
             name="Relais module",
             manufacturer="Jaster Products",
             model="Gartennode relay module",
@@ -301,15 +306,20 @@ class IOModuleOutputSwitch(CoordinatorEntity[IOModuleCoordinator], SwitchEntity)
     _attr_has_entity_name = True
 
     def __init__(
-        self, coordinator: IOModuleCoordinator, key: str, name: str, icon: str
+        self,
+        entry_id: str,
+        coordinator: IOModuleCoordinator,
+        key: str,
+        name: str,
+        icon: str,
     ) -> None:
         super().__init__(coordinator)
         self._key = key
-        self._attr_unique_id = f"jaster_garden_control_13_{key}"
+        self._attr_unique_id = entity_unique_id(entry_id, f"node_13_{key}")
         self._attr_name = name
         self._attr_icon = icon
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, "node-13")},
+            identifiers={(DOMAIN, f"{entry_id}_node-13")},
             name="I/O module",
             manufacturer="Jaster Products",
             model="Gartennode I/O module",

@@ -29,7 +29,11 @@ from .const import (
     decode_cistern_pressure,
     decode_cistern_temperatures,
     decode_cistern_ultrasonic,
+    decode_f32,
     decode_heartbeat,
+    decode_i16,
+    decode_u16,
+    entity_unique_id,
     ultrasonic_cistern_volume_liters,
 )
 from .coordinator import PoolSDOCoordinator
@@ -57,11 +61,12 @@ async def async_setup_entry(
 
     for node_id, (module_key, module_name) in MODULES.items():
         if node_id == 9:
-            sensors.append(PoolNMTStateSensor(coordinator))
+            sensors.append(PoolNMTStateSensor(entry.entry_id, coordinator))
             continue
         sensors.append(
             CanValueSensor(
                 node_id=node_id,
+                entry_id=entry.entry_id,
                 module_key=module_key,
                 module_name=module_name,
                 can_id=0x700 + node_id,
@@ -78,27 +83,99 @@ async def async_setup_entry(
 
     sensors.extend(
         [
-            PoolSDOSensor(
-                coordinator,
-                key="ph",
-                name="pH",
-                unit="pH",
-                precision=2,
+            CanValueSensor(
+                node_id=9,
+                entry_id=entry.entry_id,
+                module_key="pool",
+                module_name="Pool module",
+                can_id=0x189,
+                description=SensorEntityDescription(
+                    key="pool_ph",
+                    name="pH",
+                    native_unit_of_measurement="pH",
+                    suggested_display_precision=2,
+                    state_class=SensorStateClass.MEASUREMENT,
+                ),
+                decoder=decode_f32,
             ),
-            PoolSDOSensor(
-                coordinator,
-                key="orp",
-                name="ORP",
-                unit="mV",
-                precision=0,
+            CanValueSensor(
+                node_id=9,
+                entry_id=entry.entry_id,
+                module_key="pool",
+                module_name="Pool module",
+                can_id=0x289,
+                description=SensorEntityDescription(
+                    key="pool_orp",
+                    name="ORP",
+                    native_unit_of_measurement="mV",
+                    suggested_display_precision=0,
+                    state_class=SensorStateClass.MEASUREMENT,
+                ),
+                decoder=decode_i16,
             ),
-            PoolSDOSensor(
-                coordinator,
-                key="temperature",
-                name="Water temperature",
-                unit=UnitOfTemperature.CELSIUS,
-                precision=2,
-                device_class=SensorDeviceClass.TEMPERATURE,
+            CanValueSensor(
+                node_id=9,
+                entry_id=entry.entry_id,
+                module_key="pool",
+                module_name="Pool module",
+                can_id=0x389,
+                description=SensorEntityDescription(
+                    key="pool_temperature",
+                    name="Water temperature",
+                    device_class=SensorDeviceClass.TEMPERATURE,
+                    native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+                    suggested_display_precision=2,
+                    state_class=SensorStateClass.MEASUREMENT,
+                ),
+                decoder=decode_f32,
+            ),
+            CanValueSensor(
+                node_id=9,
+                entry_id=entry.entry_id,
+                module_key="pool",
+                module_name="Pool module",
+                can_id=0x189,
+                description=SensorEntityDescription(
+                    key="pool_ph_raw",
+                    name="pH sensor raw measurement",
+                    native_unit_of_measurement="counts",
+                    state_class=SensorStateClass.MEASUREMENT,
+                    entity_category=EntityCategory.DIAGNOSTIC,
+                    icon="mdi:chart-bell-curve",
+                ),
+                decoder=lambda payload: decode_u16(payload, 4),
+            ),
+            CanValueSensor(
+                node_id=9,
+                entry_id=entry.entry_id,
+                module_key="pool",
+                module_name="Pool module",
+                can_id=0x289,
+                description=SensorEntityDescription(
+                    key="pool_orp_compensated",
+                    name="ORP compensated",
+                    native_unit_of_measurement="mV",
+                    state_class=SensorStateClass.MEASUREMENT,
+                    entity_category=EntityCategory.DIAGNOSTIC,
+                    icon="mdi:chart-bell-curve",
+                ),
+                decoder=lambda payload: decode_i16(payload, 2),
+            ),
+            CanValueSensor(
+                node_id=9,
+                entry_id=entry.entry_id,
+                module_key="pool",
+                module_name="Pool module",
+                can_id=0x289,
+                description=SensorEntityDescription(
+                    key="pool_orp_raw",
+                    name="ORP sensor raw measurement",
+                    native_unit_of_measurement="counts",
+                    state_class=SensorStateClass.MEASUREMENT,
+                    entity_category=EntityCategory.DIAGNOSTIC,
+                    icon="mdi:chart-bell-curve",
+                ),
+                decoder=lambda payload: decode_u16(payload, 4),
             ),
         ]
     )
@@ -132,6 +209,7 @@ async def async_setup_entry(
         sensors.append(
             CanValueSensor(
                 node_id=12,
+                entry_id=entry.entry_id,
                 module_key="cistern",
                 module_name="Cistern module",
                 can_id=0x18C,
@@ -169,6 +247,7 @@ async def async_setup_entry(
         sensors.append(
             CanValueSensor(
                 node_id=12,
+                entry_id=entry.entry_id,
                 module_key="cistern",
                 module_name="Cistern module",
                 can_id=0x28C,
@@ -193,6 +272,7 @@ async def async_setup_entry(
         sensors.append(
             CanValueSensor(
                 node_id=12,
+                entry_id=entry.entry_id,
                 module_key="cistern",
                 module_name="Cistern module",
                 can_id=0x38C,
@@ -222,6 +302,7 @@ class CanValueSensor(SensorEntity):
         self,
         *,
         node_id: int,
+        entry_id: str,
         module_key: str,
         module_name: str,
         can_id: int,
@@ -229,9 +310,11 @@ class CanValueSensor(SensorEntity):
         decoder: Callable[[bytes], int | float | str | None],
     ) -> None:
         self.entity_description = description
-        self._attr_unique_id = f"jaster_garden_control_{node_id}_{description.key}"
+        self._attr_unique_id = entity_unique_id(
+            entry_id, f"node_{node_id}_{description.key}"
+        )
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, f"node-{node_id}")},
+            identifiers={(DOMAIN, f"{entry_id}_node-{node_id}")},
             name=module_name,
             manufacturer="Jaster Products",
             model=f"Gartennode {module_key}",
@@ -282,11 +365,13 @@ class CisternVolumeSensor(SensorEntity):
     def __init__(self, method: str, entry: ConfigEntry) -> None:
         self._method = method
         self._entry = entry
-        self._attr_unique_id = f"jaster_garden_control_12_cistern_{method}_volume"
+        self._attr_unique_id = entity_unique_id(
+            entry.entry_id, f"node_12_cistern_{method}_volume"
+        )
         self._attr_name = f"{method.title()}-derived water volume"
         self._attr_device_class = SensorDeviceClass.VOLUME
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, "node-12")},
+            identifiers={(DOMAIN, f"{entry.entry_id}_node-12")},
             name="Cistern module",
             manufacturer="Jaster Products",
             model="Gartennode cistern",
@@ -383,12 +468,12 @@ class PoolNMTStateSensor(CoordinatorEntity[PoolSDOCoordinator], SensorEntity):
     _attr_options = list(NMT_STATE_OPTIONS)
     _attr_icon = "mdi:lan-connect"
 
-    def __init__(self, coordinator: PoolSDOCoordinator) -> None:
+    def __init__(self, entry_id: str, coordinator: PoolSDOCoordinator) -> None:
         super().__init__(coordinator)
-        self._attr_unique_id = "jaster_garden_control_9_pool_nmt"
+        self._attr_unique_id = entity_unique_id(entry_id, "node_9_pool_nmt")
         self._attr_name = "CANopen state"
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, "node-9")},
+            identifiers={(DOMAIN, f"{entry_id}_node-9")},
             name="Pool module",
             manufacturer="Jaster Products",
             model="Gartennode pool",
@@ -398,44 +483,3 @@ class PoolNMTStateSensor(CoordinatorEntity[PoolSDOCoordinator], SensorEntity):
     def native_value(self) -> str | None:
         """Return the latest heartbeat state observed by the coordinator."""
         return self.coordinator.nmt_state
-
-
-class PoolSDOSensor(CoordinatorEntity[PoolSDOCoordinator], SensorEntity):
-    """Pool measurement read over SDO until its TPDO is available."""
-
-    _attr_has_entity_name = True
-
-    def __init__(
-        self,
-        coordinator: PoolSDOCoordinator,
-        *,
-        key: str,
-        name: str,
-        unit: str,
-        precision: int,
-        device_class: SensorDeviceClass | None = None,
-    ) -> None:
-        super().__init__(coordinator)
-        self._key = key
-        entity_key = {
-            "ph": "pool_ph",
-            "orp": "pool_orp",
-            "temperature": "pool_temperature",
-        }[key]
-        self._attr_unique_id = f"jaster_garden_control_9_{entity_key}"
-        self._attr_name = name
-        self._attr_native_unit_of_measurement = unit
-        self._attr_suggested_display_precision = precision
-        self._attr_device_class = device_class
-        self._attr_state_class = SensorStateClass.MEASUREMENT
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, "node-9")},
-            name="Pool module",
-            manufacturer="Jaster Products",
-            model="Gartennode pool module",
-        )
-
-    @property
-    def native_value(self) -> int | float | None:
-        """Return the latest CANopen SDO value."""
-        return self.coordinator.data.get(self._key)

@@ -15,6 +15,11 @@ MAX_CISTERN_FILL_MM = 2500.0
 CAN_TOPIC_PREFIX = "/can/msg/"
 
 
+def entity_unique_id(entry_id: str, object_id: str) -> str:
+    """Build an entity ID unique to this integration config entry."""
+    return f"{DOMAIN}_{entry_id}_{object_id}"
+
+
 def cylinder_volume_liters(diameter_mm: float, water_height_mm: float) -> float:
     """Calculate cylindrical cistern volume from diameter and water height."""
     return math.pi * (diameter_mm / 2) ** 2 * water_height_mm / 1_000_000
@@ -64,6 +69,13 @@ def decode_i16(payload: bytes, offset: int = 0) -> int:
     return int.from_bytes(payload[offset : offset + 2], byteorder="little", signed=True)
 
 
+def decode_u16(payload: bytes, offset: int = 0) -> int:
+    """Decode an unsigned 16-bit CANopen value (little-endian)."""
+    if len(payload) < offset + 2:
+        raise ValueError("CAN frame is shorter than the mapped UNSIGNED16 value")
+    return int.from_bytes(payload[offset : offset + 2], byteorder="little", signed=False)
+
+
 def decode_f32(payload: bytes, offset: int = 0) -> float:
     """Decode a little-endian CANopen REAL32 value."""
     if len(payload) < offset + 4:
@@ -102,12 +114,3 @@ def decode_cistern_temperatures(payload: bytes) -> tuple[float, float]:
     if len(payload) == 4:
         return decode_i16(payload, 0) / 1000, decode_i16(payload, 2) / 1000
     return decode_f32(payload, 0), decode_f32(payload, 4)
-
-
-def decode_sdo_value(key: str, payload: bytes) -> int | float:
-    """Decode a raw CANopen SDO value using the pool object's data type."""
-    if key in ("ph", "temperature"):
-        return decode_f32(payload)
-    if key == "orp":
-        return decode_i16(payload)
-    raise ValueError(f"Unsupported pool SDO value: {key}")

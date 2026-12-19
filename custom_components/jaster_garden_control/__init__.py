@@ -15,6 +15,8 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers import selector
+import voluptuous as vol
 
 from .const import CAN_TOPIC_PREFIX, DOMAIN, decode_heartbeat
 from .irrigation import IrrigationController
@@ -61,14 +63,18 @@ PLATFORMS = [
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     """Register narrowly scoped SDO write services for pool controls."""
     async def async_set_pool_control(call: ServiceCall) -> None:
+        entry_id = call.data["config_entry_id"]
         control = call.data["control"]
         value = call.data["value"]
         if control not in CONTROL_OBJECTS or not isinstance(value, bool):
             raise HomeAssistantError("Unsupported pool control or value")
         entry_data = hass.data.get(DOMAIN, {})
-        data = next(iter(entry_data.values()), None)
-        if data is None:
-            raise HomeAssistantError("Jaster Garden Control integration is not loaded")
+        data = entry_data.get(entry_id)
+        config_entry = hass.config_entries.async_get_entry(entry_id)
+        if data is None or config_entry is None or config_entry.domain != DOMAIN:
+            raise HomeAssistantError(
+                "The selected Jaster Garden Control entry is not loaded"
+            )
         coordinator = data["coordinator"]
         if coordinator.nmt_state != "OPERATIONAL":
             raise HomeAssistantError("Pool node 9 is not Operational")
@@ -94,6 +100,15 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         DOMAIN,
         "set_pool_control",
         async_set_pool_control,
+        schema=vol.Schema(
+            {
+                vol.Required("config_entry_id"): selector.ConfigEntrySelector(
+                    selector.ConfigEntrySelectorConfig(integration=DOMAIN)
+                ),
+                vol.Required("control"): vol.In(CONTROL_OBJECTS),
+                vol.Required("value"): bool,
+            }
+        ),
     )
     return True
 

@@ -1,7 +1,14 @@
 set_pool_control:
   name: Set pool control by SDO
-  description: Write a supported boolean control to CANopen node 9. Pump switches are also available as entities.
+  description: Write a supported boolean control to CANopen node 9 through the selected integration entry.
   fields:
+    config_entry_id:
+      name: Integration entry
+      description: Select the Jaster Garden Control entry whose CANopen REST API should be used.
+      required: true
+      selector:
+        config_entry:
+          integration: jaster_garden_control
     control:
       name: Control
       description: Sensor power or the water-pump enable flag.

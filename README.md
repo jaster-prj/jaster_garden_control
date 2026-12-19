@@ -46,6 +46,11 @@ The integration subscribes to `can2mqtt` raw CAN topics such as
 sensors, numbers, and selects for the pool, cistern, water distributor, relay,
 and I/O modules. CANopen reads and controls use the configured REST API URL.
 
+Pool pH, ORP, and water-temperature sensors are read directly from the pool
+module's TPDO MQTT frames (`/can/msg/189`, `/can/msg/289`, and `/can/msg/389`).
+Their raw ADC values and the compensated ORP value are also exposed as
+diagnostic sensors. Pool control feedback continues to use CANopen SDO.
+
 See [info.md](info.md) for the short HACS integration description.
 
 ## Irrigation

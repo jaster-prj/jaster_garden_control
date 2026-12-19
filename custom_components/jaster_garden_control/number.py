@@ -14,6 +14,7 @@ from .const import (
     CISTERN_DIAMETER_STEP_MM,
     DEFAULT_CISTERN_DIAMETER_MM,
     DOMAIN,
+    entity_unique_id,
 )
 from .irrigation import (
     SAFETY_DEFAULT_MINUTES,
@@ -58,9 +59,9 @@ class CisternDiameterNumber(NumberEntity):
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self.hass = hass
         self._entry = entry
-        self._attr_unique_id = f"jaster_garden_control_{entry.entry_id}_cistern_diameter"
+        self._attr_unique_id = entity_unique_id(entry.entry_id, "cistern_diameter")
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, "node-12")},
+            identifiers={(DOMAIN, f"{entry.entry_id}_node-12")},
             name="Cistern module",
             manufacturer="Jaster Products",
             model="Gartennode cistern",

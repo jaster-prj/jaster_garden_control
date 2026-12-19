@@ -12,7 +12,7 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN, NMT_OPTIONS, decode_heartbeat
+from .const import DOMAIN, NMT_OPTIONS, decode_heartbeat, entity_unique_id
 from .coordinator import PoolSDOCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -38,6 +38,7 @@ async def async_setup_entry(
         [
             ModuleNMTSelect(
                 hass,
+                entry_id=entry.entry_id,
                 node_id=node_id,
                 module_key=module_key,
                 module_name=module_name,
@@ -59,6 +60,7 @@ class ModuleNMTSelect(SelectEntity):
         self,
         hass: HomeAssistant,
         *,
+        entry_id: str,
         node_id: int,
         module_key: str,
         module_name: str,
@@ -67,7 +69,9 @@ class ModuleNMTSelect(SelectEntity):
     ) -> None:
         self.hass = hass
         self.node_id = node_id
-        self._attr_unique_id = f"jaster_garden_control_node_{node_id}_nmt_select"
+        self._attr_unique_id = entity_unique_id(
+            entry_id, f"node_{node_id}_nmt_select"
+        )
         self._attr_name = "CANopen state"
         self._attr_current_option: str | None = None
         self._topic = f"/can/msg/{0x700 + node_id:03X}"
@@ -77,7 +81,7 @@ class ModuleNMTSelect(SelectEntity):
         self._coordinator = coordinator
         self._remove_coordinator_listener = None
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, f"node-{node_id}")},
+            identifiers={(DOMAIN, f"{entry_id}_node-{node_id}")},
             name=module_name,
             manufacturer="Jaster Products",
             model=f"Gartennode {module_key}",
