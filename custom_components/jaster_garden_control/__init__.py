@@ -40,7 +40,8 @@ GARDENA_RELAY_OUTPUT_TOPIC = "/can/msg/18B"
 IO_MODULE_HEARTBEAT_TOPIC = "/can/msg/70D"
 IO_MODULE_OUTPUT_TOPIC = "/can/msg/18D"
 RAW_MEASUREMENT_TOPICS = tuple(
-    f"{CAN_TOPIC_PREFIX}{can_id:03X}" for can_id in (0x18C, 0x28C, 0x38C)
+    f"{CAN_TOPIC_PREFIX}{can_id:03X}"
+    for can_id in (0x189, 0x289, 0x389, 0x18C, 0x28C, 0x38C)
 )
 CISTERN_HEARTBEAT_TOPIC = (
     f"/can/msg/{0x700 + int(CISTERN_NODE_ID, 16):03X}"
