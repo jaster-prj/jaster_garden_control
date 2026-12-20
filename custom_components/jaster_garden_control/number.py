@@ -14,6 +14,10 @@ from .const import (
     CISTERN_DIAMETER_STEP_MM,
     DEFAULT_CISTERN_DIAMETER_MM,
     DOMAIN,
+    PH_AVERAGE_BUFFER_DEFAULT,
+    PH_AVERAGE_BUFFER_MAX,
+    PH_AVERAGE_BUFFER_MIN,
+    PH_AVERAGE_BUFFER_OPTION,
     entity_unique_id,
 )
 from .irrigation import (
@@ -35,6 +39,7 @@ async def async_setup_entry(
     async_add_entities(
         [
             CisternDiameterNumber(hass, entry),
+            PoolPHAverageBufferNumber(hass, entry),
             IrrigationMinimumNumber(controller),
             *(
                 IrrigationSafetyTimeoutNumber(controller, zone)
@@ -42,6 +47,60 @@ async def async_setup_entry(
             ),
         ]
     )
+
+
+class PoolPHAverageBufferNumber(NumberEntity):
+    """Configure how many recent pH TPDO values are averaged."""
+
+    _attr_has_entity_name = True
+    _attr_name = "pH average buffer size"
+    _attr_native_min_value = PH_AVERAGE_BUFFER_MIN
+    _attr_native_max_value = PH_AVERAGE_BUFFER_MAX
+    _attr_native_step = 1
+    _attr_mode = "box"
+    _attr_icon = "mdi:counter"
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        self.hass = hass
+        self._entry = entry
+        self._attr_unique_id = entity_unique_id(
+            entry.entry_id, "node_9_pool_ph_average_buffer"
+        )
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, f"{entry.entry_id}_node-9")},
+            name="Pool module",
+            manufacturer="Jaster Products",
+            model="Gartennode pool",
+        )
+        self._attr_native_value = self._buffer_count()
+
+    def _buffer_count(self) -> int:
+        try:
+            count = int(
+                self._entry.options.get(
+                    PH_AVERAGE_BUFFER_OPTION, PH_AVERAGE_BUFFER_DEFAULT
+                )
+            )
+        except (TypeError, ValueError):
+            return PH_AVERAGE_BUFFER_DEFAULT
+        return min(PH_AVERAGE_BUFFER_MAX, max(PH_AVERAGE_BUFFER_MIN, count))
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Store the pH averaging window in this integration entry's options."""
+        count = int(value)
+        if not PH_AVERAGE_BUFFER_MIN <= count <= PH_AVERAGE_BUFFER_MAX:
+            raise HomeAssistantError(
+                "pH average buffer size must be between 1 and 100"
+            )
+        self.hass.config_entries.async_update_entry(
+            self._entry,
+            options={
+                **self._entry.options,
+                PH_AVERAGE_BUFFER_OPTION: count,
+            },
+        )
+        self._attr_native_value = count
+        self.async_write_ha_state()
 
 
 class CisternDiameterNumber(NumberEntity):

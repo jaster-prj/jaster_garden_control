@@ -1,6 +1,7 @@
 """Read-only sensors decoded from raw CAN frames mirrored to MQTT."""
 
 from collections.abc import Callable
+from collections import deque
 import logging
 
 from homeassistant.components.sensor import (
@@ -34,6 +35,9 @@ from .const import (
     decode_i16,
     decode_u16,
     entity_unique_id,
+    PH_AVERAGE_BUFFER_DEFAULT,
+    PH_AVERAGE_BUFFER_MAX,
+    PH_AVERAGE_BUFFER_OPTION,
     ultrasonic_cistern_volume_liters,
 )
 from .coordinator import PoolSDOCoordinator
@@ -56,7 +60,7 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up read-only entities for routes in the configured raw CAN mirror."""
-    sensors: list[CanValueSensor] = []
+    sensors: list[SensorEntity] = []
     coordinator: PoolSDOCoordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]
 
     for node_id, (module_key, module_name) in MODULES.items():
@@ -98,6 +102,7 @@ async def async_setup_entry(
                 ),
                 decoder=decode_f32,
             ),
+            PoolPHAverageSensor(entry),
             CanValueSensor(
                 node_id=9,
                 entry_id=entry.entry_id,
@@ -351,6 +356,72 @@ class CanValueSensor(SensorEntity):
             _LOGGER.debug("Ignoring invalid CAN payload on %s: %s", self._topic, err)
             return
         self._attr_native_value = value
+        self.async_write_ha_state()
+
+
+class PoolPHAverageSensor(SensorEntity):
+    """Rolling average of recent pH TPDO measurements."""
+
+    _attr_has_entity_name = True
+    _attr_name = "pH average"
+    _attr_native_unit_of_measurement = "pH"
+    _attr_suggested_display_precision = 2
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, entry: ConfigEntry) -> None:
+        self._entry = entry
+        self._samples: deque[float] = deque()
+        self._attr_native_value: float | None = None
+        self._attr_unique_id = entity_unique_id(
+            entry.entry_id, "node_9_pool_ph_average"
+        )
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, f"{entry.entry_id}_node-9")},
+            name="Pool module",
+            manufacturer="Jaster Products",
+            model="Gartennode pool",
+        )
+        self._topic = f"{CAN_TOPIC_PREFIX}189"
+        self._unsub: Callable[[], None] | None = None
+
+    async def async_added_to_hass(self) -> None:
+        """Listen for incoming pool pH TPDO frames."""
+        await super().async_added_to_hass()
+        self._unsub = async_dispatcher_connect(
+            self.hass,
+            f"{DOMAIN}_{self._topic}",
+            self._message_received,
+        )
+
+    async def async_will_remove_from_hass(self) -> None:
+        """Release the pH TPDO listener."""
+        if self._unsub is not None:
+            self._unsub()
+            self._unsub = None
+        await super().async_will_remove_from_hass()
+
+    @callback
+    def _message_received(self, payload: bytes) -> None:
+        """Update the average from the mapped REAL32 pH value."""
+        try:
+            sample = decode_f32(payload)
+        except ValueError as err:
+            _LOGGER.debug("Ignoring invalid pH TPDO on %s: %s", self._topic, err)
+            return
+
+        try:
+            count = int(
+                self._entry.options.get(
+                    PH_AVERAGE_BUFFER_OPTION, PH_AVERAGE_BUFFER_DEFAULT
+                )
+            )
+        except (TypeError, ValueError):
+            count = PH_AVERAGE_BUFFER_DEFAULT
+        count = min(PH_AVERAGE_BUFFER_MAX, max(1, count))
+        while len(self._samples) >= count:
+            self._samples.popleft()
+        self._samples.append(sample)
+        self._attr_native_value = sum(self._samples) / len(self._samples)
         self.async_write_ha_state()
 
 

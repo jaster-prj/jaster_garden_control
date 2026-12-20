@@ -13,6 +13,10 @@ CISTERN_DIAMETER_MAX_MM = 10000.0
 CISTERN_DIAMETER_STEP_MM = 10.0
 MAX_CISTERN_FILL_MM = 2500.0
 CAN_TOPIC_PREFIX = "/can/msg/"
+PH_AVERAGE_BUFFER_OPTION = "ph_average_buffer_count"
+PH_AVERAGE_BUFFER_DEFAULT = 5
+PH_AVERAGE_BUFFER_MIN = 1
+PH_AVERAGE_BUFFER_MAX = 100
 
 
 def entity_unique_id(entry_id: str, object_id: str) -> str:
