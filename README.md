@@ -50,7 +50,8 @@ Pool pH, ORP, and water-temperature sensors are read directly from the pool
 module's TPDO MQTT frames (`/can/msg/189`, `/can/msg/289`, and `/can/msg/389`).
 Their raw ADC values and the compensated ORP value are also exposed as
 diagnostic sensors. The **pH average** sensor averages the most recent samples;
-its buffer size is adjustable from 1 to 100 (default 5) with the **pH average
+when there are more than two samples, it excludes the highest and lowest first.
+Its buffer size is adjustable from 1 to 100 (default 5) with the **pH average
 buffer size** number entity. Pool control feedback continues to use CANopen SDO.
 
 See [info.md](info.md) for the short HACS integration description.

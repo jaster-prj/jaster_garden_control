@@ -421,7 +421,10 @@ class PoolPHAverageSensor(SensorEntity):
         while len(self._samples) >= count:
             self._samples.popleft()
         self._samples.append(sample)
-        self._attr_native_value = sum(self._samples) / len(self._samples)
+        samples = sorted(self._samples)
+        if len(samples) > 2:
+            samples = samples[1:-1]
+        self._attr_native_value = sum(samples) / len(samples)
         self.async_write_ha_state()
 
 
