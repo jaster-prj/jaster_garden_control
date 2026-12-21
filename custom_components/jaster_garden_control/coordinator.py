@@ -14,6 +14,8 @@ _LOGGER = logging.getLogger(__name__)
 API_BASE = "http://canopenrest:8080/canopenrest/api/v1"
 SDO_REQUEST_LOCK = asyncio.Lock()
 SDO_POLL_INTERVAL = 30
+FAST_REFRESH_INTERVAL = 1
+FAST_REFRESH_COUNT = 10
 OUTPUT_POLL_INTERVAL = 30
 POOL_NODE_ID = 9
 POOL_CONTROL_OBJECTS = {
@@ -87,7 +89,33 @@ async def _write_sdo(
             response.raise_for_status()
 
 
-class PoolSDOCoordinator(DataUpdateCoordinator[dict[str, bool | None]]):
+class FastRefreshMixin:
+    """Run a short read-back burst after a control write."""
+
+    def _init_fast_refresh(self) -> None:
+        self._fast_refresh_task: asyncio.Task[None] | None = None
+
+    def async_request_fast_refresh(self) -> None:
+        """Refresh immediately, then once per second for ten reads."""
+        if self._fast_refresh_task is not None:
+            self._fast_refresh_task.cancel()
+        self._fast_refresh_task = self.hass.async_create_task(
+            self._async_fast_refresh()
+        )
+
+    async def _async_fast_refresh(self) -> None:
+        try:
+            for attempt in range(FAST_REFRESH_COUNT):
+                await self.async_refresh()
+                if attempt < FAST_REFRESH_COUNT - 1:
+                    await asyncio.sleep(FAST_REFRESH_INTERVAL)
+        except asyncio.CancelledError:
+            raise
+
+
+class PoolSDOCoordinator(
+    FastRefreshMixin, DataUpdateCoordinator[dict[str, bool | None]]
+):
     """Poll pool control feedback by SDO while the pool node is Operational."""
 
     def __init__(self, hass: HomeAssistant, session: aiohttp.ClientSession) -> None:
@@ -101,6 +129,7 @@ class PoolSDOCoordinator(DataUpdateCoordinator[dict[str, bool | None]]):
         self.api_base = API_BASE
         self.nmt_state: str | None = None
         self.data = dict.fromkeys(POOL_CONTROL_OBJECTS)
+        self._init_fast_refresh()
 
     async def async_set_nmt_state(self, state: str) -> None:
         """Track the latest node-9 heartbeat and refresh when it becomes operational."""
@@ -146,7 +175,9 @@ class PoolSDOCoordinator(DataUpdateCoordinator[dict[str, bool | None]]):
         return new_data
 
 
-class CisternControlCoordinator(DataUpdateCoordinator[dict[str, bool | None]]):
+class CisternControlCoordinator(
+    FastRefreshMixin, DataUpdateCoordinator[dict[str, bool | None]]
+):
     """Poll and control the cistern's sensor-enable flags over CANopen SDO."""
 
     def __init__(self, hass: HomeAssistant, session: aiohttp.ClientSession) -> None:
@@ -160,6 +191,7 @@ class CisternControlCoordinator(DataUpdateCoordinator[dict[str, bool | None]]):
         self.api_base = API_BASE
         self.nmt_state: str | None = None
         self.data: dict[str, bool | None] = dict.fromkeys(CISTERN_SENSOR_CONTROLS)
+        self._init_fast_refresh()
 
     async def async_set_nmt_state(self, state: str) -> None:
         previous = self.nmt_state
@@ -220,10 +252,12 @@ class CisternControlCoordinator(DataUpdateCoordinator[dict[str, bool | None]]):
             raise HomeAssistantError(
                 f"CANopen SDO write to 0x{index}:{subindex} failed: {err}"
             ) from err
-        await self.async_request_refresh()
+        self.async_request_fast_refresh()
 
 
-class WaterValveCoordinator(DataUpdateCoordinator[dict[str, bool | None]]):
+class WaterValveCoordinator(
+    FastRefreshMixin, DataUpdateCoordinator[dict[str, bool | None]]
+):
     """Poll wasserverteiler controls, Hall inputs, and valve states over SDO."""
 
     def __init__(self, hass: HomeAssistant, session: aiohttp.ClientSession) -> None:
@@ -239,6 +273,7 @@ class WaterValveCoordinator(DataUpdateCoordinator[dict[str, bool | None]]):
         self.data: dict[str, bool | None] = dict.fromkeys(
             (*WATER_VALVES, *WATER_DISTRIBUTOR_CONTROLS), None
         )
+        self._init_fast_refresh()
 
     async def async_set_nmt_state(self, state: str) -> None:
         """Follow the node-14 heartbeat and refresh when it becomes operational."""
@@ -312,7 +347,7 @@ class WaterValveCoordinator(DataUpdateCoordinator[dict[str, bool | None]]):
             raise HomeAssistantError(
                 f"CANopen SDO write to 0x2109:{subindex} failed: {err}"
             ) from err
-        await self.async_request_refresh()
+        self.async_request_fast_refresh()
 
     async def async_set_sensor_measurements(self, enabled: bool) -> None:
         """Enable or disable the two Hall sensor measurements over SDO."""
@@ -335,7 +370,7 @@ class WaterValveCoordinator(DataUpdateCoordinator[dict[str, bool | None]]):
             raise HomeAssistantError(
                 f"CANopen SDO write to 0x{index}:{subindex} failed: {err}"
             ) from err
-        await self.async_request_refresh()
+        self.async_request_fast_refresh()
 
 
 IO_OUTPUTS = {
@@ -348,7 +383,9 @@ IO_OUTPUTS = {
 
 
 OUTPUT_HEARTBEAT_TIMEOUT = 3
-class OutputCoordinator(DataUpdateCoordinator[dict[str, bool | None]]):
+class OutputCoordinator(
+    FastRefreshMixin, DataUpdateCoordinator[dict[str, bool | None]]
+):
     """Use TPDO feedback, with SDO fallback for nodes without periodic TPDOs."""
 
     def __init__(
@@ -380,6 +417,7 @@ class OutputCoordinator(DataUpdateCoordinator[dict[str, bool | None]]):
         self._last_heartbeat: float | None = None
         self._last_tpdo: float | None = None
         self._feedback_version = 0
+        self._init_fast_refresh()
 
     @property
     def heartbeat_available(self) -> bool:
@@ -507,7 +545,7 @@ class OutputCoordinator(DataUpdateCoordinator[dict[str, bool | None]]):
             ) from err
         # No optimistic state: switches follow TPDO, or SDO on hardware without it.
         self._last_tpdo = None
-        await self.async_request_refresh()
+        self.async_request_fast_refresh()
 
 
 class GardenaValveCoordinator(OutputCoordinator):
