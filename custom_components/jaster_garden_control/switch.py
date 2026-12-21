@@ -212,7 +212,7 @@ class PoolPumpSwitch(CoordinatorEntity[PoolSDOCoordinator], SwitchEntity):
             raise HomeAssistantError(
                 f"CANopen SDO write to 0x{index}:{subindex} failed: {err}"
             ) from err
-        self.coordinator.async_request_fast_refresh()
+        self.coordinator.async_request_fast_refresh(self._key)
 
 
 class WaterDistributorSensorSwitch(

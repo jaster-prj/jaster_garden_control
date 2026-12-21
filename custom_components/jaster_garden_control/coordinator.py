@@ -95,15 +95,15 @@ class FastRefreshMixin:
     def _init_fast_refresh(self) -> None:
         self._fast_refresh_task: asyncio.Task[None] | None = None
 
-    def async_request_fast_refresh(self) -> None:
+    def async_request_fast_refresh(self, key: str | None = None) -> None:
         """Refresh immediately, then once per second for ten reads."""
         if self._fast_refresh_task is not None:
             self._fast_refresh_task.cancel()
         self._fast_refresh_task = self.hass.async_create_task(
-            self._async_fast_refresh()
+            self._async_fast_refresh(key)
         )
 
-    async def _async_fast_refresh(self) -> None:
+    async def _async_fast_refresh(self, key: str | None = None) -> None:
         try:
             for attempt in range(FAST_REFRESH_COUNT):
                 await self.async_refresh()
@@ -130,6 +130,41 @@ class PoolSDOCoordinator(
         self.nmt_state: str | None = None
         self.data = dict.fromkeys(POOL_CONTROL_OBJECTS)
         self._init_fast_refresh()
+
+    async def _async_fast_refresh(self, key: str | None = None) -> None:
+        """Prioritize the changed pool flag instead of scanning all controls."""
+        if key not in POOL_CONTROL_OBJECTS:
+            await super()._async_fast_refresh()
+            return
+
+        index, subindex = POOL_CONTROL_OBJECTS[key]
+        try:
+            for attempt in range(FAST_REFRESH_COUNT):
+                if self.nmt_state != "OPERATIONAL":
+                    break
+                try:
+                    payload = await _read_sdo(
+                        self.session,
+                        f"{self.api_base}/sdo",
+                        params={
+                            "node": str(POOL_NODE_ID),
+                            "index": index,
+                            "subindex": subindex,
+                        },
+                        timeout=15,
+                    )
+                    if len(payload) != 1 or payload[0] not in (0, 1):
+                        raise ValueError(f"invalid boolean SDO value: {payload.hex()}")
+                    new_data = dict(self.data)
+                    new_data[key] = bool(payload[0])
+                    self.data = new_data
+                    self.async_set_updated_data(new_data)
+                except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+                    _LOGGER.debug("SDO read %s:%s failed: %s", index, subindex, err)
+                if attempt < FAST_REFRESH_COUNT - 1:
+                    await asyncio.sleep(FAST_REFRESH_INTERVAL)
+        except asyncio.CancelledError:
+            raise
 
     async def async_set_nmt_state(self, state: str) -> None:
         """Track the latest node-9 heartbeat and refresh when it becomes operational."""

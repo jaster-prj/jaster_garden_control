@@ -95,7 +95,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         except (aiohttp.ClientError, TimeoutError) as err:
             raise HomeAssistantError(f"CANopen SDO write to 0x{index} failed: {err}") from err
 
-        coordinator.async_request_fast_refresh()
+        coordinator.async_request_fast_refresh(control)
 
     hass.services.async_register(
         DOMAIN,
